@@ -1,0 +1,54 @@
+generator client {
+  provider = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  createdAt DateTime @default(now())
+  rooms     RoomMember[]
+  messages  Message[]
+}
+
+model Room {
+  id             String   @id @default(cuid())
+  name           String
+  slug           String   @unique
+  description    String?
+  isPrivate      Boolean  @default(false)
+  accessCode     String?  // only for private rooms
+  createdByAdmin Boolean  @default(false)
+  createdBy      String   // email of creator
+  createdAt      DateTime @default(now())
+  messages       Message[]
+  members        RoomMember[]
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  content   String
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userEmail String
+  user      User     @relation(fields: [userEmail], references: [email], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([roomId, createdAt])
+}
+
+model RoomMember {
+  id        String   @id @default(cuid())
+  roomId    String
+  room      Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  userEmail String
+  user      User     @relation(fields: [userEmail], references: [email], onDelete: Cascade)
+  joinedAt  DateTime @default(now())
+
+  @@unique([roomId, userEmail])
+}
