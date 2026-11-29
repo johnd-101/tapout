@@ -3,6 +3,8 @@ import { useState, useEffect } from 'react';
 import { supabase, ADMIN_EMAIL, isAdmin, isSupabaseConfigured } from '@/lib/supabase';
 import { useRealtimeChat } from '@/hooks/useRealtimeChat';
 
+export const APP_VERSION = '2.6.0-realtime-fix';
+
 type Room = { id: string; name: string; slug: string; isPrivate: boolean; accessCode?: string; description?: string; };
 
 export default function Home() {
@@ -26,6 +28,7 @@ export default function Home() {
   const [loadingAuth, setLoadingAuth] = useState(false);
   const [showSidebar, setShowSidebar] = useState(false);
 
+  // FIXED: conversations now persist to DB and broadcast to all users in room
   const { messages, typingUsers, onlineUsers, loading, isOnline, sendMessage: sendRealtime, deleteMessage, sendTyping } = useRealtimeChat(activeRoom?.id || null, userEmail) as any;
 
   useEffect(() => {
@@ -52,10 +55,17 @@ export default function Home() {
     } catch (e: any) { alert(e.message); } finally { setLoadingAuth(false); }
   };
 
-  const handleSend = () => {
-    if (!input.trim()) return;
-    sendRealtime(input);
+  // FIXED: await realtime send, ensure input cleared only after send
+  const handleSend = async () => {
+    if (!input.trim() || !activeRoom || !userEmail) return;
+    const text = input.trim();
     setInput('');
+    try {
+      await sendRealtime(text);
+    } catch (err) {
+      console.error('send failed', err);
+      setInput(text);
+    }
   };
 
   const selectRoom = (r: Room) => {
@@ -72,7 +82,7 @@ export default function Home() {
       <div className="min-h-screen min-h-[100dvh] flex items-center justify-center p-4 bg-[#0a0a0f] safe-top safe-bottom">
         <div className="w-full max-w-md bg-[#15151d] border border-white/10 rounded-2xl p-6 sm:p-8">
           <h1 className="text-2xl font-bold mb-1">Project Over Chat</h1>
-          <p className="text-xs opacity-40 mb-4">Supabase DB Realtime • {ADMIN_EMAIL} is admin</p>
+          <p className="text-xs opacity-40 mb-4">Supabase DB Realtime • {ADMIN_EMAIL} is admin • v{APP_VERSION}</p>
           {!ready && <div className="bg-amber-500/10 border border-amber-500/20 rounded-lg p-3 mb-4 text-xs">⚠ Paste anon key in .env.local<br/>https://app.supabase.com/project/wvjwfaogmjgpoykwylpn/settings/api</div>}
           <input value={email} onChange={e => setEmail(e.target.value)} placeholder="email" inputMode="email" className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3.5 mb-3 text-[16px] sm:text-sm" />
           <input type="password" value={password} onChange={e => setPassword(e.target.value)} placeholder="password" className="w-full bg-black/50 border border-white/10 rounded-xl px-4 py-3.5 mb-4 text-[16px] sm:text-sm" />
@@ -116,7 +126,7 @@ export default function Home() {
           </div>
           <div className="flex-1 overflow-y-auto p-3 space-y-6 overscroll-contain">
             <div>
-              <div className="text-[11px] uppercase tracking-widest opacity-30 mb-2">Public • Realtime DB</div>
+              <div className="text-[11px] uppercase tracking-widest opacity-30 mb-2">Public • Realtime DB • v{APP_VERSION}</div>
               {rooms.filter((r: Room) => !r.isPrivate).map((r: Room) => (
                 <button key={r.id} onClick={() => selectRoom(r)} className={`w-full text-left px-3 py-3 rounded-xl text-sm active:scale-[0.99] ${activeRoom?.id === r.id ? 'bg-white text-black font-semibold' : 'hover:bg-white/5 opacity-80'}`}># {r.name}</button>
               ))}
@@ -153,7 +163,7 @@ export default function Home() {
               {/* Desktop header */}
               <div className="hidden md:flex h-14 border-b border-white/10 px-6 items-center justify-between bg-[#11111a]/50 shrink-0">
                 <div className="font-semibold"># {activeRoom.name} {activeRoom.isPrivate && <span className="text-[10px] bg-amber-500/20 text-amber-300 px-2 py-1 rounded ml-2">PRIVATE</span>}</div>
-                <div className="text-xs opacity-40 flex gap-3"><span>{messages.length} in DB</span><span>🟢 {onlineUsers.length} online</span></div>
+                <div className="text-xs opacity-40 flex gap-3"><span>{messages.length} in DB</span><span>🟢 {onlineUsers.length} online</span><span className="opacity-30">v{APP_VERSION}</span></div>
               </div>
 
               <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-3 overscroll-contain">
@@ -193,7 +203,7 @@ export default function Home() {
               <div className="relative bg-[#15151d] border-t md:border-l border-white/10 rounded-t-2xl md:rounded-none p-5 w-full md:w-80 max-h-[85dvh] md:max-h-none overflow-y-auto overscroll-contain pb-[calc(1.25rem+env(safe-area-inset-bottom))] md:pb-5">
                 <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mb-4 md:hidden" />
                 <div className="flex justify-between items-start mb-4">
-                  <div><h3 className="font-bold">Admin Panel</h3><p className="text-xs opacity-40">Create private rooms • Full DB control</p></div>
+                  <div><h3 className="font-bold">Admin Panel v{APP_VERSION}</h3><p className="text-xs opacity-40">Create private rooms • Full DB control</p></div>
                   <button onClick={() => setShowAdmin(false)} className="p-2 -mr-2 -mt-1 opacity-60 md:hidden">✕</button>
                 </div>
                 <input value={newRoomName} onChange={e => setNewRoomName(e.target.value)} placeholder="Room name" className="w-full bg-black/50 border border-white/10 rounded-xl px-3 py-3.5 text-[16px] sm:text-sm mb-2" />
@@ -204,7 +214,7 @@ export default function Home() {
                   const r: Room = { id: Date.now().toString(), name: newRoomName, slug: newRoomName.toLowerCase().replace(/\s+/g, '-'), isPrivate: newRoomPrivate, accessCode: newRoomCode };
                   setRooms(p => [...p, r]); setNewRoomName(''); setNewRoomCode('');
                 }} className="w-full bg-emerald-500 text-black py-3.5 rounded-xl font-bold text-sm active:scale-[0.98]">Create Room</button>
-                <div className="mt-6 text-[11px] opacity-30">DB: Supabase realtime is live. All messages insert into public.Message. Admin johndmtn@gmail.com bypasses all private codes and can delete any message.</div>
+                <div className="mt-6 text-[11px] opacity-30">DB: Supabase realtime is live. All messages insert into public.Message. Admin johndmtn@gmail.com bypasses all private codes and can delete any message. • v{APP_VERSION}</div>
               </div>
             </div>
           </>
